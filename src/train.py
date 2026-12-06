@@ -9,8 +9,10 @@ Saves model as models/churn_model_v2.joblib (never overwrites original).
 import logging
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
-from sklearn.model_selection import train_test_split,StratifiedKFold
+import sklearn.metrics as metrics
+from sklearn.model_selection import train_test_split,StratifiedKFold, 
 from sklearn.compose import ColumnTransformer
 from sklearn.impute import SimpleImputer   ## imputation
 from sklearn.pipeline import Pipeline
@@ -18,6 +20,7 @@ from sklearn.preprocessing import OneHotEncoder, StandardScaler   ## scaling
 from imblearn.pipeline import Pipeline as ImbPipeline
 from imblearn.over_sampling import SMOTE
 from sklearn.ensemble import RandomForestClassifier
+
 
 logging.basicConfig(
     level=logging.INFO,
@@ -71,7 +74,6 @@ def stratified_split(X, y, test_size=0.2, random_state=42):
 
 
 ## Build the Preprocessor function
-
 NUMERIC_FEATURES = [
     "CreditScore", 
     "Age",
@@ -138,6 +140,40 @@ def build_pipeline(preprocessor):
     return imb_pipeline
 
 
+# Calculate Evaluation Metrics
+def calculate_metrics(y_true, y_pred, y_proba):
+
+    return {
+        "accuracy": metrics.accuracy_score(y_true, y_pred),
+
+        "precision": metrics.precision_score(
+            y_true,
+            y_pred,
+            zero_division=0
+        ),
+
+        "recall": metrics.recall_score(
+            y_true,
+            y_pred,
+            zero_division=0
+        ),
+
+        "f1": metrics.f1_score(
+            y_true,
+            y_pred,
+            zero_division=0
+        ),
+
+        "roc_auc": metrics.roc_auc_score(
+            y_true,
+            y_proba
+        ),
+
+        "pr_auc": metrics.average_precision_score(
+            y_true,
+            y_proba
+        )
+    }
 
 
 def main():
@@ -145,23 +181,33 @@ def main():
     project_root = Path(__file__).resolve().parents[1]
     data_path = project_root / "data" / "Churn_Modelling.csv"
 
+
+    #1. Loead and prepare data
     df = load_data(data_path)
     X, y = prepare_features_target(df)
+
+    #2. Train-test split
     X_train, X_test, y_train, y_test = stratified_split(X, y)
 
     
-    # Create the preprocessor
+    #3. Build the complete ML pipeline
     preprocessor = build_preprocessor()
 
-    # Build the complete ML pipeline
     pipeline = build_pipeline(preprocessor)
 
-    # Train the pipeline on training data
-    pipeline.fit(X_train, y_train)
 
-    # 5-fold cross-validation on training data only
+    #4. 5-fold cross-validation on training data only
     cv = StratifiedKFold(n_splits=5, random_state=42, shuffle=True)
     cv_scores = []
+
+    cv_metrics = {
+        "accuracy":[],
+        "precision":[],
+        "recall":[],
+        "f1":[],
+        "roc-auc":[],
+        "pr-auc":[]
+    }
 
     for fold, (train_idx, val_idx) in enumerate(cv.split(X_train, y_train),start=1):
         X_train_fold, X_val_fold = X_train.iloc[train_idx], X_train.iloc[val_idx]
@@ -170,34 +216,70 @@ def main():
         # Fit pipeline on this fold's training data only
         pipeline.fit(X_train_fold, y_train_fold)
 
-        # Evaluate on this fold's validation data
+        # prediction
         y_val_pred = pipeline.predict(X_val_fold)
+        
+        # Probability prediction for churn class
+        y_val_proba = pipeline.predict_proba(X_val_fold)[:,1]
 
-        fold_accuracy = pipeline.score(X_val_fold, y_val_fold)
-        cv_scores.append(fold_accuracy)
-
-        print(
-            f"Fold {fold}: "
-            f"Training rows = {len(X_train_fold)}, "
-            f"Validation rows = {len(X_val_fold)}, " 
-            f"Accuracy = {fold_accuracy:.4f}"
+        # calculate all metrics
+        fold_results = calculate_metrics(
+            y_val_fold,
+            y_val_pred,
+            y_val_proba
         )
 
-    # Calculate average CV accuracy
-    mean_cv_accuracy = sum(cv_scores)/len(cv_scores)
+        # store metrics
+        for metric_name, score in fold_results.items():
+            cv_metrics[metric_name].append(score)
 
-    print("\nCross-Validation Results")
-    print("Fold Accuracies:", cv_scores)
-    print(f"Mean CV Accuracy: {mean_cv_accuracy:.4f}")
+        # Display fold results
+            print(f"\nFold {fold}")
 
-    # Train final model on the complete training dataset
+            for metric_name, score in fold_results.items():
+             print(f"{metric_name}: {score:.4f}")
+            
+
+     # 5. Cross-Validation Summary
+    print("\n" + "=" * 45)
+    print("CROSS-VALIDATION RESULTS")
+    print("=" * 45)
+
+    for metric_name, scores in cv_metrics.items():
+
+        mean_score = np.mean(scores)
+        std_score = np.std(scores)
+
+        print(
+            f"{metric_name}: "
+            f"{mean_score:.4f} ± {std_score:.4f}"
+        )
+
+
+    # 6. Train final model on the complete training dataset
+    logger.info("Training final model on complete training data")
+
     pipeline.fit(X_train, y_train)
 
-    # Evaluate on testing data
-    test_score = pipeline.score(X_test, y_test)
+    # 7. Evaluate on testing data
+    y_test_pred = pipeline.predict(X_test)
+            
+    # Probability prediction for churn class
+    y_test_proba = pipeline.predict_proba(X_test)[:,1]
+    
+    # calculate all metrics            
+    test_results = calculate_metrics(
+        y_test,
+        y_test_pred,
+        y_test_proba
+    )
+    
+    print("\n" + "=" * 45)
+    print("FINAL TEST RESULTS")
+    print("=" * 45)
 
-    print("\nFinal Test Result")
-    print(f"Test Set Accuracy: {test_score:.4f}")
+    for metric_name, score in test_results.items():
+        print(f"{metric_name}: {score:.4f}")
 
 
 
