@@ -15,6 +15,9 @@ from sklearn.compose import ColumnTransformer
 from sklearn.impute import SimpleImputer   ## imputation
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler   ## scaling
+from imblearn.pipeline import Pipeline as ImbPipeline
+from imblearn.over_sampling import SMOTE
+from sklearn.ensemble import RandomForestClassifier
 
 logging.basicConfig(
     level=logging.INFO,
@@ -118,6 +121,23 @@ def build_preprocessor():
 
     return preprocessor
 
+def build_pipeline(preprocessor):
+    imb_pipeline = ImbPipeline(
+        steps=[
+            ("preprocessor", preprocessor),
+            ("smote", SMOTE(random_state=42)),
+            ("classifier", RandomForestClassifier(
+                n_estimators=300,
+                max_depth=12,
+                min_samples_leaf=1,
+                random_state=42,
+                n_jobs=1
+            ))
+        ]
+    )
+    return imb_pipeline
+
+
 def main():
     # Resolve data path relative to this script's location
     project_root = Path(__file__).resolve().parents[1]
@@ -128,22 +148,19 @@ def main():
     X_train, X_test, y_train, y_test = stratified_split(X, y)
 
     
-    # create the preprocessor
+    # Create the preprocessor
     preprocessor = build_preprocessor()
 
-    # fit on training data and transform it
-    X_train_transformed = preprocessor.fit_transform(X_train)
+    # Build the complete ML pipeline
+    pipeline = build_pipeline(preprocessor)
 
-    # transform test data using the same preprocessor(no fitting)
-    X_test_transformed = preprocessor.transform(X_test)
+    # Train the pipeline on training data
+    pipeline.fit(X_train, y_train)
 
-    # Print shapes
-    print("Original training shape:", X_train.shape)
-    print("Transformed training shape:", X_train_transformed.shape)
-    print("Original testing shape:", X_test.shape)
-    print("Transformed testing shape:", X_test_transformed.shape)
+    # Evaluate on testing data
+    test_score = pipeline.score(X_test, y_test)
 
-
+    print("Test set accuracy:", test_score)
 
 if __name__ == "__main__":
     main()
