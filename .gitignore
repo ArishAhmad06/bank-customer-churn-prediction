@@ -19,7 +19,7 @@ env/
 .DS_Store
 Thumbs.db
 
-# Logs and tool caches
+# Logs and tool cache
 *.log
 .pytest_cache/
 .mypy_cache/
