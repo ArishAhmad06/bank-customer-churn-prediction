@@ -10,7 +10,7 @@ import logging
 from pathlib import Path
 
 import pandas as pd
-from sklearn.model_selection import train_test_split
+from sklearn.model_selection import train_test_split,StratifiedKFold
 from sklearn.compose import ColumnTransformer
 from sklearn.impute import SimpleImputer   ## imputation
 from sklearn.pipeline import Pipeline
@@ -138,6 +138,8 @@ def build_pipeline(preprocessor):
     return imb_pipeline
 
 
+
+
 def main():
     # Resolve data path relative to this script's location
     project_root = Path(__file__).resolve().parents[1]
@@ -157,10 +159,47 @@ def main():
     # Train the pipeline on training data
     pipeline.fit(X_train, y_train)
 
+    # 5-fold cross-validation on training data only
+    cv = StratifiedKFold(n_splits=5, random_state=42, shuffle=True)
+    cv_scores = []
+
+    for fold, (train_idx, val_idx) in enumerate(cv.split(X_train, y_train),start=1):
+        X_train_fold, X_val_fold = X_train.iloc[train_idx], X_train.iloc[val_idx]
+        y_train_fold, y_val_fold = y_train.iloc[train_idx], y_train.iloc[val_idx]
+
+        # Fit pipeline on this fold's training data only
+        pipeline.fit(X_train_fold, y_train_fold)
+
+        # Evaluate on this fold's validation data
+        y_val_pred = pipeline.predict(X_val_fold)
+
+        fold_accuracy = pipeline.score(X_val_fold, y_val_fold)
+        cv_scores.append(fold_accuracy)
+
+        print(
+            f"Fold {fold}: "
+            f"Training rows = {len(X_train_fold)}, "
+            f"Validation rows = {len(X_val_fold)}, " 
+            f"Accuracy = {fold_accuracy:.4f}"
+        )
+
+    # Calculate average CV accuracy
+    mean_cv_accuracy = sum(cv_scores)/len(cv_scores)
+
+    print("\nCross-Validation Results")
+    print("Fold Accuracies:", cv_scores)
+    print(f"Mean CV Accuracy: {mean_cv_accuracy:.4f}")
+
+    # Train final model on the complete training dataset
+    pipeline.fit(X_train, y_train)
+
     # Evaluate on testing data
     test_score = pipeline.score(X_test, y_test)
 
-    print("Test set accuracy:", test_score)
+    print("\nFinal Test Result")
+    print(f"Test Set Accuracy: {test_score:.4f}")
+
+
 
 if __name__ == "__main__":
     main()
