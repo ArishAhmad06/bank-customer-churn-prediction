@@ -7,6 +7,8 @@ Saves model as models/churn_model_v2.joblib (never overwrites original).
 """
 
 import logging
+import json
+import joblib
 from pathlib import Path
 
 import numpy as np
@@ -293,6 +295,19 @@ def main():
 
     for metric_name, score in test_results.items():
         print(f"{metric_name}: {score:.4f}")
+
+    # 8. Save metrics and model
+    models_dir = project_root / "models"
+    models_dir.mkdir(exist_ok=True)
+
+    metrics_path = models_dir / "metrics.json"
+    with open(metrics_path, "w") as f:
+        json.dump(test_results, f, indent=4)
+    logger.info(f"Metrics saved to {metrics_path}")
+
+    model_path = models_dir / "churn_model_v2.joblib"
+    joblib.dump(pipeline, model_path)
+    logger.info(f"Model saved to {model_path}")
 
 
 
