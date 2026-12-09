@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import sklearn.metrics as metrics
-from sklearn.model_selection import train_test_split,StratifiedKFold, 
+from sklearn.model_selection import train_test_split,StratifiedKFold
 from sklearn.compose import ColumnTransformer
 from sklearn.impute import SimpleImputer   ## imputation
 from sklearn.pipeline import Pipeline
@@ -73,7 +73,7 @@ def stratified_split(X, y, test_size=0.2, random_state=42):
     return X_train, X_test, y_train, y_test
 
 
-## Build the Preprocessor function
+# feature-constant lists
 NUMERIC_FEATURES = [
     "CreditScore", 
     "Age",
@@ -182,7 +182,7 @@ def main():
     data_path = project_root / "data" / "Churn_Modelling.csv"
 
 
-    #1. Loead and prepare data
+    #1. Load and prepare data
     df = load_data(data_path)
     X, y = prepare_features_target(df)
 
@@ -198,16 +198,19 @@ def main():
 
     #4. 5-fold cross-validation on training data only
     cv = StratifiedKFold(n_splits=5, random_state=42, shuffle=True)
-    cv_scores = []
 
     cv_metrics = {
         "accuracy":[],
         "precision":[],
         "recall":[],
         "f1":[],
-        "roc-auc":[],
-        "pr-auc":[]
+        "roc_auc":[],
+        "pr_auc":[]
     }
+    logger.info("Starting 5-Fold Cross-Validation")
+    oof_true = []
+    oof_proba = []
+
 
     for fold, (train_idx, val_idx) in enumerate(cv.split(X_train, y_train),start=1):
         X_train_fold, X_val_fold = X_train.iloc[train_idx], X_train.iloc[val_idx]
@@ -222,6 +225,9 @@ def main():
         # Probability prediction for churn class
         y_val_proba = pipeline.predict_proba(X_val_fold)[:,1]
 
+        oof_true.extend(y_val_fold.to_numpy())
+        oof_proba.extend(y_val_proba)
+
         # calculate all metrics
         fold_results = calculate_metrics(
             y_val_fold,
@@ -234,10 +240,10 @@ def main():
             cv_metrics[metric_name].append(score)
 
         # Display fold results
-            print(f"\nFold {fold}")
+        print(f"\nFold {fold}")
 
-            for metric_name, score in fold_results.items():
-             print(f"{metric_name}: {score:.4f}")
+        for metric_name, score in fold_results.items():
+            print(f"{metric_name}: {score:.4f}")
             
 
      # 5. Cross-Validation Summary
@@ -254,6 +260,13 @@ def main():
             f"{metric_name}: "
             f"{mean_score:.4f} ± {std_score:.4f}"
         )
+
+    oof_true = np.asarray(oof_true)
+    oof_proba = np.asarray(oof_proba)
+    
+    print("\nOOF Prediction Verification")
+    print("Actual labels:", len(oof_true))
+    print("Predicted probabilities:", len(oof_proba))
 
 
     # 6. Train final model on the complete training dataset
